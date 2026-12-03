@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111a24">
+  <title>IRONFRONT — Tactical Defense</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #101820;
+      color: #e8eee8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 18px;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(ellipse at 50% 0%, #26333a 0, #151e26 48%, #10161d 100%);
+    }
+    main { width: min(1120px, 100%); }
+    .topline {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 2px 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      color: #15201f;
+      background: #c8ef75;
+      clip-path: polygon(20% 0, 100% 0, 100% 78%, 78% 100%, 0 100%, 0 22%);
+      font-size: 20px;
+      font-weight: 900;
+    }
+    h1 { margin: 0; font-size: clamp(17px, 3vw, 23px); letter-spacing: .12em; }
+    .subtitle { margin-top: 3px; color: #91a29f; font-size: 11px; letter-spacing: .15em; }
+    .top-note { color: #9badaa; font-size: 12px; text-align: right; }
+    .frame {
+      padding: 8px;
+      border: 1px solid #35444a;
+      background: #111a20;
+      box-shadow: 0 24px 70px #0008, inset 0 1px #ffffff0b;
+      clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1100 / 700;
+      background: #202c2b;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      margin: 10px 4px 0;
+      color: #879795;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+    .footer strong { color: #c8ef75; font-weight: 600; }
+    @media (max-width: 600px) {
+      body { padding: 10px 7px; }
+      .frame { padding: 4px; }
+      .topline { margin-inline: 3px; }
+      .top-note { max-width: 115px; font-size: 10px; }
+      .footer { font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="topline">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div>
+          <h1>IRONFRONT</h1>
+          <div class="subtitle">TACTICAL DEFENSE SYSTEM</div>
+        </div>
+      </div>
+      <div class="top-note">SECTOR 07 &nbsp;·&nbsp; LIVE OPERATIONS</div>
+    </header>
+    <div class="frame">
+      <canvas id="game" width="1100" height="700" aria-label="Ironfront turn-based robot tactics game"></canvas>
+    </div>
+    <footer class="footer">
+      <span><strong>DEPLOY:</strong> drag units to position &nbsp;·&nbsp; <strong>MOVE:</strong> select a unit, then click a tile</span>
+      <span><strong>TIP:</strong> use cover and watch your range</span>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      const CELL = 50;
+      const FIELD = { x: 30, y: 112, w: 740, h: 500 };
+      const COLS = FIELD.w / CELL, ROWS = FIELD.h / CELL;
+      const PANEL = { x: 790, y: 112, w: 280, h: 500 };
+      const colors = {
+        ink: "#17211f", panel: "#182321", panel2: "#202e2a", line: "#374943",
+        muted: "#899c95", text: "#e5ece2", lime: "#c8ef75", red: "#fa6b62",
+        blue: "#68c5ef", gold: "#f0bd61", green: "#86d99a"
+      };
+      const robots = [
+        { id: "vanguard", name: "VANGUARD", role: "BREACH / CLOSE COMBAT", color: "#f0bd61", accent: "#8f6030", hp: 100, maxHp: 100, range: 1, damage: 34, ability: "Heavy strike", abilityKey: "strike", x: 1, y: 5, moved: false, acted: false, alive: true, shield: 0 },
+        { id: "sentinel", name: "SENTINEL", role: "GUARD / ENERGY SHIELD", color: "#69d5c5", accent: "#327e78", hp: 120, maxHp: 120, range: 1, damage: 20, ability: "Barrier field", abilityKey: "shield", x: 1, y: 3, moved: false, acted: false, alive: true, shield: 0 },
+        { id: "ranger", name: "RANGER", role: "SUPPORT / RANGED FIRE", color: "#82aaff", accent: "#4667aa", hp: 80, maxHp: 80, range: 4, damage: 28, ability: "Rail shot", abilityKey: "shot", x: 1, y: 1, moved: false, acted: false, alive: true, shield: 0 }
+      ];
+      const enemyKinds = [
+        { name: "SCOUT", color: "#ed6c62", hp: 44, damage: 12, range: 1, speed: 1, score: 100 },
+        { name: "BRUTE", color: "#d68b58", hp: 78, damage: 20, range: 1, speed: 1, score: 180 },
+        { name: "DRONE", color: "#d28ae5", hp: 40, damage: 13, range: 3, speed: 1, score: 150 }
+      ];
+      let state = "deploy", level = 1, round = 1, score = 0, turnIndex = 0, remainingSeconds = 300;
+      let enemies = [], selected = robots[0], chosenAbility = null, message = "DRAG YOUR UNITS INTO POSITION";
+      let messageTimer = 0, pointer = null, animations = [], lastTime = 0;
+      let obstacles = new Set(), buttons = [];
+
+      const cellKey = (x, y) => `${x},${y}`;
+      const center = (x, y) => ({ x: FIELD.x + x * CELL + CELL / 2, y: FIELD.y + y * CELL + CELL / 2 });
+      const inBounds = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+      const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      const livingRobots = () => robots.filter(r => r.alive);
+      const livingEnemies = () => enemies.filter(e => e.alive);
+      function say(text) { message = text; messageTimer = 2.4; }
+
+      function setupLevel() {
+        obstacles = new Set();
+        const layouts = [
+          [[6, 2], [6, 3], [9, 6], [10, 6], [11, 6], [4, 7], [5, 7], [12, 2]],
+          [[4, 2], [4, 3], [4, 4], [8, 5], [9, 5], [10, 5], [12, 2], [12, 3], [6, 8]],
+          [[6, 1], [6, 2], [6, 3], [6, 6], [6, 7], [9, 3], [10, 3], [11, 7], [12, 7]]
+        ];
+        for (const [x, y] of layouts[(level - 1) % layouts.length]) obstacles.add(cellKey(x, y));
+      }
+
+      function startBattle() {
+        if (livingRobots().length !== 3) { say("ALL THREE UNITS MUST BE ACTIVE"); return; }
+        state = "player";
+        round = 1;
+        turnIndex = 0;
+        robots.forEach(r => { r.moved = false; r.acted = false; });
+        spawnWave();
+        say(`WAVE ${level} — HOLD THE LINE`);
+      }
+
+      function spawnWave() {
+        const count = 2 + level + Math.floor((level - 1) / 2);
+        enemies = [];
+        for (let i = 0; i < count; i++) {
+          let kindIndex = 0;
+          if (level >= 2 && i % 3 === 2) kindIndex = 2;
+          if (level >= 3 && i % 4 === 3) kindIndex = 1;
+          const kind = enemyKinds[kindIndex];
+          let x = COLS - 1 - (i % 3), y = (i * 3 + 1) % ROWS;
+          while (obstacles.has(cellKey(x, y)) || enemies.some(e => e.x === x && e.y === y) || livingRobots().some(r => r.x === x && r.y === y)) y = (y + 1) % ROWS;
+          enemies.push({ ...kind, id: `e${level}-${i}`, maxHp: kind.hp + (level - 1) * 7, hp: kind.hp + (level - 1) * 7, x, y, alive: true, shield: 0 });
+          enemies[i].damage += Math.floor((level - 1) / 2) * 3;
+        }
+      }
+
+      function gridFromPoint(x, y) {
+        return { x: Math.floor((x - FIELD.x) / CELL), y: Math.floor((y - FIELD.y) / CELL) };
+      }
+      function isOccupied(x, y, except) {
+        return [...robots, ...enemies].some(unit => unit !== except && unit.alive && unit.x === x && unit.y === y);
+      }
+      function canStand(x, y, unit) {
+        return inBounds(x, y) && !obstacles.has(cellKey(x, y)) && !isOccupied(x, y, unit);
+      }
+
+      function drawBackground() {
+        ctx.fillStyle = "#182321";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#131c1c";
+        ctx.fillRect(0, 0, W, 87);
+        ctx.strokeStyle = "#304039";
+        ctx.beginPath(); ctx.moveTo(0, 87.5); ctx.lineTo(W, 87.5); ctx.stroke();
+        drawText("IRONFRONT  /  TACTICAL OPERATIONS", 30, 34, 12, colors.lime, 700, "left", "1.5px");
+        drawText("SECTOR 07  ·  FRONTIER OUTPOST", 30, 61, 10, "#82918c", 500, "left", "1.1px");
+        drawText(`WAVE ${String(level).padStart(2, "0")}`, 770, 36, 12, colors.text, 700, "right", "1px");
+        drawText(`ROUND ${String(round).padStart(2, "0")}`, 770, 60, 10, "#9aa9a2", 600, "right", "1px");
+        const minutes = Math.floor(remainingSeconds / 60);
+        const seconds = Math.floor(remainingSeconds % 60);
+        drawText(`TIME  ${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`, 914, 47, 10, remainingSeconds < 60 ? colors.red : "#a8b8ac", 700, "right", ".5px");
+        drawText(`SCORE  ${String(score).padStart(5, "0")}`, 1070, 47, 13, colors.gold, 700, "right", "1px");
+        drawField();
+        drawPanel();
+        drawUnits();
+        drawAnimations();
+        drawModal();
+      }
+
+      function drawField() {
+        const grad = ctx.createLinearGradient(FIELD.x, FIELD.y, FIELD.x, FIELD.y + FIELD.h);
+        grad.addColorStop(0, "#3b4740"); grad.addColorStop(1, "#303c37");
+        ctx.fillStyle = grad;
+        ctx.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+          const c = center(x, y);
+          const n = (x * 17 + y * 31 + x * y * 7) % 9;
+          ctx.fillStyle = n < 3 ? "#ffffff04" : "#10191608";
+          ctx.fillRect(FIELD.x + x * CELL, FIELD.y + y * CELL, CELL, CELL);
+          if ((x * 7 + y * 3) % 11 === 0 && !obstacles.has(cellKey(x, y))) {
+            ctx.fillStyle = "#b5b69a12";
+            ctx.beginPath(); ctx.ellipse(c.x + (n - 4) * 2, c.y + 13, 9 + n, 2, -.2, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.save();
+        ctx.strokeStyle = "#c4d2bc1a";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        for (let x = 0; x <= COLS; x++) {
+          ctx.beginPath(); ctx.moveTo(FIELD.x + x * CELL, FIELD.y); ctx.lineTo(FIELD.x + x * CELL, FIELD.y + FIELD.h); ctx.stroke();
+        }
+        for (let y = 0; y <= ROWS; y++) {
+          ctx.beginPath(); ctx.moveTo(FIELD.x, FIELD.y + y * CELL); ctx.lineTo(FIELD.x + FIELD.w, FIELD.y + y * CELL); ctx.stroke();
+        }
+        ctx.restore();
+        drawCover();
+        ctx.strokeStyle = "#91a78c88"; ctx.lineWidth = 2; ctx.strokeRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+        drawText("DEPLOYMENT ZONE", FIELD.x + 12, FIELD.y + FIELD.h - 10, 8, "#d0e7bb55", 600, "left", "1px");
+        drawText("HOSTILE ENTRY", FIELD.x + FIELD.w - 12, FIELD.y + 18, 8, "#ffa49a99", 600, "right", "1px");
+      }
+
+      function drawCover() {
+        for (const key of obstacles) {
+          const [x, y] = key.split(",").map(Number), px = FIELD.x + x * CELL, py = FIELD.y + y * CELL;
+          ctx.fillStyle = "#202c28";
+          ctx.fillRect(px + 5, py + 7, CELL - 10, CELL - 12);
+          ctx.fillStyle = "#68736a";
+          ctx.fillRect(px + 7, py + 5, CELL - 14, 6);
+          ctx.fillStyle = "#111a18";
+          ctx.fillRect(px + 9, py + 13, CELL - 18, CELL - 24);
+          ctx.strokeStyle = "#8c978344"; ctx.lineWidth = 1;
+          ctx.strokeRect(px + 6.5, py + 6.5, CELL - 13, CELL - 13);
+          ctx.fillStyle = "#9ca58a55";
+          ctx.fillRect(px + 13, py + 16, 5, 3);
+          ctx.fillRect(px + 25, py + 29, 8, 3);
+        }
+      }
+
+      function drawPanel() {
+        ctx.fillStyle = colors.panel;
+        ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h);
+        ctx.strokeStyle = colors.line; ctx.lineWidth = 1; ctx.strokeRect(PANEL.x + .5, PANEL.y + .5, PANEL.w - 1, PANEL.h - 1);
+        ctx.fillStyle = "#222f2b"; ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 34);
+        drawText(state === "deploy" ? "SQUAD LOADOUT" : "MISSION CONTROL", PANEL.x + 15, PANEL.y + 22, 10, colors.lime, 700, "left", "1px");
+        if (state === "deploy") drawDeploymentPanel();
+        else drawCombatPanel();
+      }
+
+      function drawDeploymentPanel() {
+        drawText("YOUR UNITS  ·  DRAG TO DEPLOY", PANEL.x + 15, PANEL.y + 57, 9, colors.muted, 600, "left", ".6px");
+        robots.forEach((r, i) => {
+          const y = PANEL.y + 73 + i * 86;
+          panelCard(y, 76);
+          drawRobotPortrait(r, PANEL.x + 39, y + 34, 17);
+          drawText(r.name, PANEL.x + 68, y + 22, 10, r.color, 700, "left", ".6px");
+          drawText(r.role, PANEL.x + 68, y + 38, 7, "#9ba9a1", 500, "left", ".2px");
+          drawText(`HP ${r.maxHp}   ·   DMG ${r.damage}   ·   RNG ${r.range}`, PANEL.x + 68, y + 54, 8, colors.text, 500);
+          drawText(r.ability.toUpperCase(), PANEL.x + 68, y + 67, 7, "#b2c3b0", 600, "left", ".4px");
+          if (pointer && pointer.unit === r) {
+            ctx.strokeStyle = colors.lime; ctx.lineWidth = 1; ctx.strokeRect(PANEL.x + 7, y + 4, PANEL.w - 14, 68);
+          }
+        });
+        drawText("BATTLEFIELD COVER BLOCKS MOVEMENT", PANEL.x + 15, PANEL.y + 343, 8, "#91a099", 600, "left", ".3px");
+        drawText("AND LINE OF SIGHT.", PANEL.x + 15, PANEL.y + 357, 8, "#91a099", 600, "left", ".3px");
+        addButton("deploy", PANEL.x + 15, PANEL.y + 390, PANEL.w - 30, 42, "BEGIN OPERATION", colors.lime);
+        drawText("All units deploy at the left edge.", PANEL.x + 15, PANEL.y + 462, 8, "#80908a", 500);
+        drawText("Drag a unit to move it. Keep them apart.", PANEL.x + 15, PANEL.y + 478, 8, "#80908a", 500);
+      }
+
+      function drawCombatPanel() {
+        const active = getActiveRobot();
+        drawText(`ROUND ${String(round).padStart(2, "0")}  ·  ${livingEnemies().length} HOSTILES`, PANEL.x + 15, PANEL.y + 54, 9, colors.muted, 600, "left", ".4px");
+        livingRobots().forEach((r, i) => {
+          const y = PANEL.y + 67 + i * 54;
+          const isActive = r === active;
+          ctx.fillStyle = isActive ? "#2a3830" : "#202c28";
+          ctx.fillRect(PANEL.x + 10, y, PANEL.w - 20, 46);
+          if (isActive) { ctx.fillStyle = colors.lime; ctx.fillRect(PANEL.x + 10, y, 3, 46); }
+          drawText(r.name, PANEL.x + 19, y + 16, 9, r.color, 700, "left", ".4px");
+          drawText(`${r.hp}/${r.maxHp}`, PANEL.x + PANEL.w - 18, y + 16, 8, colors.text, 600, "right");
+          drawHealthBar(PANEL.x + 19, y + 23, PANEL.w - 39, 5, r.hp, r.maxHp, r.color);
+          const status = !r.alive ? "DOWN" : r.acted ? "COOLDOWN · NEXT ROUND" : r.moved ? "MOVED · ACTION READY" : "READY";
+          drawText(status, PANEL.x + 19, y + 40, 7, r.acted ? "#83918c" : "#a8b8ac", 600, "left", ".5px");
+          if (r.shield > 0) drawText(`SHIELD ${r.shield}`, PANEL.x + PANEL.w - 18, y + 40, 7, colors.blue, 700, "right");
+        });
+        const enemyY = PANEL.y + 242;
+        drawText("HOSTILE SIGNALS", PANEL.x + 15, enemyY, 9, colors.red, 700, "left", ".8px");
+        drawText(`${livingEnemies().length} DETECTED`, PANEL.x + PANEL.w - 15, enemyY, 8, "#d3a39e", 600, "right");
+        livingEnemies().slice(0, 4).forEach((e, i) => {
+          const y = enemyY + 13 + i * 28;
+          ctx.fillStyle = "#2a302c"; ctx.fillRect(PANEL.x + 13, y, PANEL.w - 26, 23);
+          ctx.fillStyle = e.color; ctx.fillRect(PANEL.x + 13, y, 3, 23);
+          drawText(e.name, PANEL.x + 23, y + 15, 8, "#e4d7cf", 600, "left", ".4px");
+          drawHealthBar(PANEL.x + 117, y + 9, 77, 5, e.hp, e.maxHp, e.color);
+          drawText(`${e.hp}`, PANEL.x + PANEL.w - 20, y + 15, 8, "#bec7bd", 500, "right");
+        });
+        const controlsY = PANEL.y + 382;
+        drawText("SELECT AN ABILITY", PANEL.x + 15, controlsY, 8, colors.muted, 700, "left", ".8px");
+        const r = active;
+        if (r && !r.acted) {
+          if (r.abilityKey === "strike") addButton("ability", PANEL.x + 12, controlsY + 12, PANEL.w - 24, 34, "⚔  HEAVY STRIKE   ·   34 DMG", chosenAbility === "strike" ? colors.gold : "#304037", !r.acted);
+          else if (r.abilityKey === "shot") addButton("ability", PANEL.x + 12, controlsY + 12, PANEL.w - 24, 34, "◎  RAIL SHOT   ·   28 DMG", chosenAbility === "shot" ? colors.blue : "#2b3d48", !r.acted);
+          else addButton("ability", PANEL.x + 12, controlsY + 12, PANEL.w - 24, 34, "⬡  BARRIER FIELD   ·   SHIELD", chosenAbility === "shield" ? colors.blue : "#2b3d48", !r.acted);
+          if (chosenAbility) drawText("CLICK A VALID TARGET ON THE FIELD", PANEL.x + 15, controlsY + 60, 7, colors.lime, 600, "left", ".3px");
+          else drawText("MOVE FIRST, THEN USE YOUR ABILITY", PANEL.x + 15, controlsY + 60, 7, "#91a099", 500, "left", ".3px");
+        } else {
+          drawText(active ? "ACTION COMPLETE" : "ALL UNITS DOWN", PANEL.x + 15, controlsY + 34, 9, active ? "#a5b2a7" : colors.red, 700);
+          drawText("Choose another unit or end the round.", PANEL.x + 15, controlsY + 60, 7, "#91a099", 500);
+        }
+        addButton("endTurn", PANEL.x + 12, PANEL.y + 452, PANEL.w - 24, 34, "END SQUAD TURN  →", "#39483e");
+      }
+
+      function panelCard(y, h) {
+        ctx.fillStyle = "#202c28"; ctx.fillRect(PANEL.x + 10, y, PANEL.w - 20, h);
+        ctx.strokeStyle = "#ffffff0b"; ctx.strokeRect(PANEL.x + 10.5, y + .5, PANEL.w - 21, h - 1);
+      }
+
+      function addButton(id, x, y, w, h, label, fill, enabled = true) {
+        buttons.push({ id, x, y, w, h, enabled });
+        ctx.fillStyle = enabled ? fill : "#28322e";
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = enabled ? "#ffffff20" : "#ffffff08";
+        ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+        drawText(label, x + w / 2, y + h / 2 + 3, 9, enabled ? (fill === colors.lime ? "#19221d" : colors.text) : "#75817a", 700, "center", ".5px");
+      }
+
+      function drawUnits() {
+        for (const r of robots) if (r.alive) {
+          const p = center(r.x, r.y);
+          if (r === selected && state !== "deploy") {
+            ctx.strokeStyle = r.acted ? "#b9c9b244" : colors.lime;
+            ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+            ctx.beginPath(); ctx.arc(p.x, p.y, 23, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+          }
+          if (r.shield > 0) {
+            ctx.strokeStyle = "#70d5f088"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(p.x, p.y, 25, 0, Math.PI * 2); ctx.stroke();
+          }
+          drawRobotPortrait(r, p.x, p.y, 18);
+          drawHealthBar(p.x - 19, p.y + 22, 38, 4, r.hp, r.maxHp, r.color);
+          if (r.acted) { ctx.fillStyle = "#17211fbb"; ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0, Math.PI * 2); ctx.fill(); }
+        }
+        for (const e of enemies) if (e.alive) {
+          const p = center(e.x, e.y);
+          if (chosenAbility && state === "player") {
+            const active = getActiveRobot();
+            const d = active ? manhattan(active, e) : Infinity;
+            if (active && d <= active.range && hasLineOfSight(active, e)) {
+              ctx.strokeStyle = chosenAbility === "shot" ? "#76bffa88" : "#f1bc6188";
+              ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x, p.y, 23, 0, Math.PI * 2); ctx.stroke();
+            }
+          }
+          drawEnemy(e, p.x, p.y);
+          drawHealthBar(p.x - 16, p.y + 20, 32, 4, e.hp, e.maxHp, e.color);
+        }
+      }
+
+      function drawRobotPortrait(r, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = r.accent;
+        ctx.beginPath();
+        ctx.moveTo(-size * .72, -size * .55); ctx.lineTo(size * .55, -size * .72);
+        ctx.lineTo(size * .85, -size * .35); ctx.lineTo(size * .85, size * .5);
+        ctx.lineTo(size * .48, size * .8); ctx.lineTo(-size * .65, size * .7);
+        ctx.lineTo(-size * .9, size * .35); ctx.lineTo(-size * .85, -size * .3); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = r.color;
+        ctx.fillRect(-size * .58, -size * .48, size * 1.12, size * .84);
+        ctx.fillStyle = "#1a2522";
+        ctx.fillRect(-size * .42, -size * .25, size * .8, size * .35);
+        ctx.fillStyle = "#e8fff0";
+        ctx.fillRect(-size * .3, -size * .16, size * .55, size * .1);
+        ctx.fillStyle = r.accent;
+        ctx.fillRect(-size * .88, -size * .18, size * .2, size * .6);
+        ctx.fillRect(size * .68, -size * .18, size * .2, size * .6);
+        ctx.fillRect(-size * .42, size * .55, size * .28, size * .3);
+        ctx.fillRect(size * .16, size * .55, size * .28, size * .3);
+        if (r.id === "ranger") {
+          ctx.strokeStyle = "#e8f4ff"; ctx.lineWidth = Math.max(1, size * .12);
+          ctx.beginPath(); ctx.moveTo(size * .7, -size * .28); ctx.lineTo(size * 1.12, -size * .5); ctx.stroke();
+        } else if (r.id === "vanguard") {
+          ctx.fillStyle = "#fff1bd"; ctx.fillRect(-size * .9, -size * .65, size * .24, size * .22);
+          ctx.fillRect(size * .66, -size * .65, size * .24, size * .22);
+        } else {
+          ctx.fillStyle = "#eafffd"; ctx.fillRect(-size * .22, -size * .82, size * .44, size * .12);
+        }
+        ctx.restore();
+      }
+
+      function drawEnemy(e, x, y) {
+        ctx.save(); ctx.translate(x, y);
+        if (e.name === "DRONE") {
+          ctx.fillStyle = "#2e2437";
+          ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(17, 0); ctx.lineTo(0, 17); ctx.lineTo(-17, 0); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = e.color;
+          ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff2ff"; ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = e.color; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(-13, -11); ctx.lineTo(-22, -17); ctx.moveTo(13, -11); ctx.lineTo(22, -17); ctx.stroke();
+        } else {
+          ctx.fillStyle = "#362b29";
+          ctx.beginPath();
+          ctx.moveTo(-17, -10); ctx.lineTo(-8, -17); ctx.lineTo(9, -17); ctx.lineTo(18, -8);
+          ctx.lineTo(15, 12); ctx.lineTo(8, 17); ctx.lineTo(-12, 15); ctx.lineTo(-18, 5); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = e.color; ctx.fillRect(-12, -11, 24, 20);
+          ctx.fillStyle = "#301e1c"; ctx.fillRect(-9, -6, 18, 8);
+          ctx.fillStyle = "#ffe5d4"; ctx.fillRect(-6, -3, 12, 3);
+          ctx.fillStyle = "#a34c43";
+          ctx.fillRect(-18, -8, 5, 13); ctx.fillRect(13, -8, 5, 13);
+          ctx.fillRect(-11, 12, 6, 7); ctx.fillRect(5, 12, 6, 7);
+          if (e.name === "BRUTE") {
+            ctx.fillStyle = "#ffd1a0"; ctx.fillRect(-18, -17, 7, 5); ctx.fillRect(11, -17, 7, 5);
+          }
+        }
+        if (e.shield > 0) {
+          ctx.strokeStyle = "#e3a8efaa"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(0, 0, 23, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawHealthBar(x, y, w, h, hp, maxHp, color) {
+        ctx.fillStyle = "#101613"; ctx.fillRect(x, y, w, h);
+        const ratio = Math.max(0, hp / maxHp);
+        ctx.fillStyle = ratio < .3 ? colors.red : color;
+        ctx.fillRect(x, y, w * ratio, h);
+      }
+      function drawText(text, x, y, size = 10, color = colors.text, weight = 500, align = "left", spacing = "0px") {
+        ctx.save();
+        ctx.font = `${weight} ${size}px "Segoe UI", Arial, sans-serif`;
+        ctx.textAlign = align; ctx.textBaseline = "alphabetic"; ctx.fillStyle = color;
+        ctx.letterSpacing = spacing; ctx.fillText(text, x, y); ctx.restore();
+      }
+
+      function hasLineOfSight(a, b) {
+        const steps = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+        for (let i = 1; i < steps; i++) {
+          const x = Math.round(a.x + (b.x - a.x) * i / steps);
+          const y = Math.round(a.y + (b.y - a.y) * i / steps);
+          if (obstacles.has(cellKey(x, y))) return false;
+        }
+        return true;
+      }
+
+      function getActiveRobot() {
+        const alive = livingRobots();
+        return alive.length ? alive[turnIndex % alive.length] : null;
+      }
+
+      function selectNextRobot() {
+        const alive = livingRobots();
+        if (!alive.length) { finishGame(false); return; }
+        const start = turnIndex;
+        do {
+          turnIndex = (turnIndex + 1) % alive.length;
+          if (!alive[turnIndex].acted) {
+            selected = alive[turnIndex];
+            chosenAbility = null;
+            return;
+          }
+        } while (turnIndex !== start);
+      }
+
+      function endPlayerTurn() {
+        if (state !== "player") return;
+        state = "enemy";
+        chosenAbility = null;
+        say("HOSTILES ADVANCING");
+        window.setTimeout(enemyTurn, 420);
+      }
+
+      function enemyTurn() {
+        if (state !== "enemy") return;
+        for (const enemy of livingEnemies()) {
+          if (!livingRobots().length) break;
+          let target = livingRobots().sort((a, b) => manhattan(enemy, a) - manhattan(enemy, b))[0];
+          if (enemy.name === "DRONE" && manhattan(enemy, target) <= enemy.range && hasLineOfSight(enemy, target)) {
+            dealDamage(target, enemy.damage);
+            addAnimation("shot", enemy, target, enemy.color);
+            continue;
+          }
+          if (manhattan(enemy, target) <= 1) {
+            dealDamage(target, enemy.damage);
+            addAnimation("hit", target, target, colors.red);
+            continue;
+          }
+          const step = findPathStep(enemy, target);
+          if (step) { enemy.x = step.x; enemy.y = step.y; }
+          target = livingRobots().sort((a, b) => manhattan(enemy, a) - manhattan(enemy, b))[0];
+          if (target && manhattan(enemy, target) <= (enemy.name === "DRONE" ? enemy.range : 1) && (enemy.name === "DRONE" ? hasLineOfSight(enemy, target) : true)) {
+            dealDamage(target, enemy.damage);
+            addAnimation("hit", target, target, colors.red);
+          }
+        }
+        if (!livingRobots().length) { finishGame(false); return; }
+        if (!livingEnemies().length) { nextWave(); return; }
+        round++;
+        robots.forEach(r => { r.moved = false; r.acted = false; });
+        turnIndex = 0;
+        selected = livingRobots()[0];
+        state = "player";
+        say(`ROUND ${round} — YOUR SQUAD`);
+      }
+
+      function findPathStep(unit, target) {
+        const queue = [{ x: unit.x, y: unit.y, first: null }];
+        const visited = new Set([cellKey(unit.x, unit.y)]);
+        const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        const stopRange = unit.name === "DRONE" ? unit.range : 1;
+        for (let i = 0; i < queue.length; i++) {
+          const node = queue[i];
+          if (manhattan(node, target) <= stopRange) return node.first;
+          for (const [dx, dy] of directions) {
+            const x = node.x + dx, y = node.y + dy, key = cellKey(x, y);
+            if (!inBounds(x, y) || visited.has(key) || obstacles.has(key) || isOccupied(x, y, unit)) continue;
+            visited.add(key);
+            queue.push({ x, y, first: node.first || { x, y } });
+          }
+        }
+        return null;
+      }
+
+      function nextWave() {
+        score += level * 250;
+        level++;
+        if (level > 5) { finishGame(true); return; }
+        state = "intermission";
+        setupLevel();
+        robots.forEach(r => {
+          if (r.alive) r.hp = Math.min(r.maxHp, r.hp + 18);
+          r.shield = 0; r.moved = false; r.acted = false;
+          r.x = Math.min(2, r.x); r.y = Math.max(0, Math.min(ROWS - 1, r.y));
+        });
+        say(`WAVE ${level} INCOMING — SQUAD RESTORED`);
+      }
+
+      function finishGame(won) {
+        state = won ? "victory" : "defeat";
+        chosenAbility = null;
+      }
+
+      function dealDamage(unit, amount) {
+        const absorbed = Math.min(unit.shield || 0, amount);
+        unit.shield = Math.max(0, (unit.shield || 0) - absorbed);
+        unit.hp -= amount - absorbed;
+        if (unit.hp <= 0) {
+          unit.hp = 0;
+          unit.alive = false;
+          if (unit.id && unit.id.startsWith("e")) score += unit.score;
+          if (unit === selected) chosenAbility = null;
+        }
+      }
+
+      function useAbility(robot, enemy) {
+        if (!robot || robot.acted || !enemy || !enemy.alive) return;
+        if (robot.abilityKey === "shield") {
+          if (manhattan(robot, enemy) > 1) { say("BARRIER TARGET MUST BE ADJACENT"); return; }
+          enemy.shield = Math.max(enemy.shield, 36);
+          robot.acted = true;
+          addAnimation("shield", enemy, enemy, colors.blue);
+        } else {
+          const distance = manhattan(robot, enemy);
+          if (distance > robot.range) { say(`TARGET OUT OF RANGE · ${robot.range} TILES MAX`); return; }
+          if (!hasLineOfSight(robot, enemy)) { say("LINE OF SIGHT BLOCKED BY COVER"); return; }
+          dealDamage(enemy, robot.damage);
+          addAnimation(robot.abilityKey === "shot" ? "shot" : "hit", robot, enemy, robot.color);
+          robot.acted = true;
+          if (!livingEnemies().length) {
+            say("SECTOR CLEAR");
+            state = "clearing";
+            window.setTimeout(nextWave, 650);
+          }
+        }
+        chosenAbility = null;
+        if (robot.acted && livingRobots().some(r => !r.acted)) selectNextRobot();
+      }
+
+      function addAnimation(type, from, to, color) {
+        const a = center(from.x, from.y), b = center(to.x, to.y);
+        animations.push({ type, x1: a.x, y1: a.y, x2: b.x, y2: b.y, color, life: .3, max: .3 });
+      }
+      function drawAnimations() {
+        for (const a of animations) {
+          const alpha = Math.max(0, a.life / a.max);
+          ctx.globalAlpha = alpha;
+          if (a.type === "shot") {
+            ctx.strokeStyle = a.color; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(a.x1, a.y1); ctx.lineTo(a.x2, a.y2); ctx.stroke();
+          } else {
+            ctx.strokeStyle = a.color; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(a.x2, a.y2, 15 + (1 - alpha) * 14, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      function drawModal() {
+        if (state === "player" && messageTimer > 0) {
+          ctx.fillStyle = "#101815df";
+          ctx.fillRect(FIELD.x + 90, FIELD.y + FIELD.h - 38, FIELD.w - 180, 25);
+          drawText(message, FIELD.x + FIELD.w / 2, FIELD.y + FIELD.h - 21, 9, colors.lime, 700, "center", "1px");
+        }
+        if (state === "clearing") {
+          ctx.fillStyle = "#101713a8"; ctx.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+          drawText("SECTOR CLEAR", FIELD.x + FIELD.w / 2, FIELD.y + FIELD.h / 2, 16, colors.lime, 700, "center", "1px");
+        }
+        if (state === "deploy" || state === "intermission") {
+          ctx.fillStyle = "#101713a8"; ctx.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+          ctx.fillStyle = "#1a2622"; ctx.fillRect(FIELD.x + 142, FIELD.y + 151, 456, 190);
+          ctx.strokeStyle = "#758b69"; ctx.lineWidth = 1; ctx.strokeRect(FIELD.x + 142.5, FIELD.y + 151.5, 455, 189);
+          ctx.fillStyle = colors.lime; ctx.fillRect(FIELD.x + 142, FIELD.y + 151, 4, 190);
+          if (state === "deploy") {
+            drawText("READY FOR DEPLOYMENT", FIELD.x + FIELD.w / 2, FIELD.y + 198, 15, colors.lime, 700, "center", "1px");
+            drawText("Position your three-unit squad.", FIELD.x + FIELD.w / 2, FIELD.y + 228, 11, colors.text, 500, "center");
+            drawText("Drag a robot anywhere on the battlefield.", FIELD.x + FIELD.w / 2, FIELD.y + 250, 10, "#a6b5aa", 500, "center");
+            drawText("Use cover to control enemy approach lanes.", FIELD.x + FIELD.w / 2, FIELD.y + 271, 10, "#a6b5aa", 500, "center");
+            drawText("BEGIN OPERATION  →", FIELD.x + FIELD.w / 2, FIELD.y + 310, 10, colors.lime, 700, "center", "1px");
+          } else {
+            drawText(`WAVE ${level} INCOMING`, FIELD.x + FIELD.w / 2, FIELD.y + 202, 15, colors.gold, 700, "center", "1px");
+            drawText("Your squad has recovered 18 HP.", FIELD.x + FIELD.w / 2, FIELD.y + 236, 11, colors.text, 500, "center");
+            drawText("New battlefield layout detected.", FIELD.x + FIELD.w / 2, FIELD.y + 259, 10, "#a6b5aa", 500, "center");
+            drawText("CLICK FIELD TO DEPLOY", FIELD.x + FIELD.w / 2, FIELD.y + 308, 10, colors.lime, 700, "center", "1px");
+          }
+        } else if (state === "victory" || state === "defeat") {
+          ctx.fillStyle = "#101713d9"; ctx.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+          ctx.fillStyle = "#1b2823"; ctx.fillRect(FIELD.x + 136, FIELD.y + 155, 468, 184);
+          ctx.strokeStyle = state === "victory" ? colors.lime : colors.red;
+          ctx.strokeRect(FIELD.x + 136.5, FIELD.y + 155.5, 467, 183);
+          drawText(state === "victory" ? "SECTOR SECURED" : "SQUAD DEFEATED", FIELD.x + FIELD.w / 2, FIELD.y + 204, 18, state === "victory" ? colors.lime : colors.red, 700, "center", "1px");
+          drawText(state === "victory" ? "All five waves have been eliminated." : "Your robots have been disabled.", FIELD.x + FIELD.w / 2, FIELD.y + 237, 11, colors.text, 500, "center");
+          drawText(`FINAL SCORE  ${String(score).padStart(5, "0")}`, FIELD.x + FIELD.w / 2, FIELD.y + 266, 12, colors.gold, 700, "center", ".8px");
+          addButton("restart", FIELD.x + FIELD.w / 2 - 90, FIELD.y + 286, 180, 35, "↻  RESTART MISSION", colors.lime);
+        }
+      }
+
+      function restart() {
+        state = "deploy"; level = 1; round = 1; score = 0; turnIndex = 0; remainingSeconds = 300;
+        selected = robots[0]; chosenAbility = null; animations = [];
+        robots.forEach((r, i) => {
+          r.hp = r.maxHp; r.alive = true; r.shield = 0; r.moved = false; r.acted = false;
+          r.x = 1; r.y = [5, 3, 1][i];
+        });
+        setupLevel(); spawnWave();
+        say("DRAG YOUR UNITS INTO POSITION");
+      }
+
+      function point(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: (e.clientX - rect.left) * W / rect.width, y: (e.clientY - rect.top) * H / rect.height };
+      }
+      function hitButton(p) {
+        return buttons.slice().reverse().find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+      }
+      function onPointerDown(e) {
+        const p = point(e); pointer = { x: p.x, y: p.y, unit: null };
+        if (state === "deploy") {
+          const unit = robots.find(r => {
+            const c = center(r.x, r.y);
+            return r.alive && Math.hypot(p.x - c.x, p.y - c.y) < 27;
+          });
+          if (unit) { pointer.unit = unit; canvas.setPointerCapture(e.pointerId); }
+        } else if (state === "player") {
+          const unit = livingRobots().find(r => {
+            const c = center(r.x, r.y);
+            return Math.hypot(p.x - c.x, p.y - c.y) < 23;
+          });
+          if (unit) {
+            selected = unit;
+            const alive = livingRobots();
+            turnIndex = alive.indexOf(unit);
+            chosenAbility = null;
+          }
+        }
+        render();
+      }
+      function onPointerUp(e) {
+        const p = point(e);
+        if (state === "deploy" && pointer && pointer.unit) {
+          const tile = gridFromPoint(p.x, p.y), unit = pointer.unit;
+          if (canStand(tile.x, tile.y, unit)) { unit.x = tile.x; unit.y = tile.y; }
+          else say("THAT TILE IS BLOCKED");
+          pointer = null; render(); return;
+        }
+        pointer = null;
+        const btn = hitButton(p);
+        if (btn && btn.enabled) {
+          if (btn.id === "deploy") startBattle();
+          else if (btn.id === "endTurn") endPlayerTurn();
+          else if (btn.id === "restart") restart();
+          else if (btn.id === "ability") {
+            const active = getActiveRobot();
+            if (active && !active.acted) {
+              if (active.abilityKey === "shield") {
+                if (!chosenAbility) { chosenAbility = "shield"; say("CLICK AN ADJACENT ALLY TO SHIELD"); }
+                else chosenAbility = null;
+              } else {
+                chosenAbility = chosenAbility ? null : active.abilityKey;
+                say(chosenAbility === "strike" ? "SELECT AN ADJACENT ENEMY" : chosenAbility === "shot" ? "SELECT AN ENEMY WITHIN 4 TILES" : "ABILITY READY");
+              }
+            }
+          }
+          render(); return;
+        }
+        if (state === "intermission" && p.x >= FIELD.x && p.x <= FIELD.x + FIELD.w && p.y >= FIELD.y && p.y <= FIELD.y + FIELD.h) {
+          state = "player"; round = 1; turnIndex = 0; selected = livingRobots()[0];
+          robots.forEach(r => { r.acted = false; r.moved = false; });
+          spawnWave(); say(`WAVE ${level} — HOLD THE LINE`); render(); return;
+        }
+        if (state === "player" && p.x >= FIELD.x && p.x <= FIELD.x + FIELD.w && p.y >= FIELD.y && p.y <= FIELD.y + FIELD.h) {
+          const tile = gridFromPoint(p.x, p.y), active = getActiveRobot();
+          const target = livingEnemies().find(enemy => enemy.x === tile.x && enemy.y === tile.y);
+          if (chosenAbility && active) {
+            if (chosenAbility === "shield") {
+              const ally = livingRobots().find(r => r.x === tile.x && r.y === tile.y);
+              if (ally) useAbility(active, ally);
+              else say("SELECT AN ALLY TO SHIELD");
+            } else if (target) useAbility(active, target);
+            else say("SELECT A HOSTILE TARGET");
+          } else if (active && active === selected && !active.moved && !active.acted && canStand(tile.x, tile.y, active) && manhattan(active, tile) === 1) {
+            active.x = tile.x; active.y = tile.y; active.moved = true;
+            say(`${active.name} MOVED`);
+          } else if (active && active !== selected && !active.acted) {
+            selected = active; turnIndex = livingRobots().indexOf(active);
+          } else if (!target && active && !active.moved && !active.acted) {
+            say("MOVE ONE TILE PER TURN");
+          }
+        }
+        render();
+      }
+      function onPointerMove(e) {
+        if (!pointer || !pointer.unit) return;
+        const p = point(e), tile = gridFromPoint(p.x, p.y);
+        if (canStand(tile.x, tile.y, pointer.unit)) {
+          pointer.unit.x = tile.x; pointer.unit.y = tile.y;
+          render();
+        }
+      }
+      canvas.addEventListener("pointerdown", onPointerDown);
+      canvas.addEventListener("pointerup", onPointerUp);
+      canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointercancel", () => { pointer = null; });
+      canvas.addEventListener("contextmenu", e => e.preventDefault());
+      window.addEventListener("keydown", e => {
+        if (e.key === "Escape") { chosenAbility = null; render(); }
+        if (e.key.toLowerCase() === "e" && state === "player") endPlayerTurn();
+      });
+
+      function render() {
+        buttons = [];
+        drawBackground();
+      }
+      function frame(time) {
+        const delta = Math.min(.05, (time - lastTime) / 1000 || 0);
+        lastTime = time;
+        if (state === "player" || state === "enemy") {
+          remainingSeconds = Math.max(0, remainingSeconds - delta);
+          if (remainingSeconds === 0) finishGame(false);
+        }
+        animations = animations.filter(a => a.life > 0);
+        animations.forEach(a => a.life -= delta);
+        if (messageTimer > 0) messageTimer -= delta;
+        render();
+        requestAnimationFrame(frame);
+      }
+
+      setupLevel();
+      spawnWave();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
